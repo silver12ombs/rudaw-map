@@ -21,9 +21,9 @@ TELEGRAM_CHANNELS = [
 ]
 
 RSS_FEEDS = [
-    {"url": "https://rudaw.net" + "/sorani/rss", "translate": False},
-    {"url": "https://kurdistan24.net" + "/ckb/rss", "translate": False},
-    {"url": "https://aljazeera.net" + "/rss/news", "translate": True}
+    {"url": "https://" + "www.rudaw.net" + "/sorani/rss", "translate": False},
+    {"url": "https://" + "www.kurdistan24.net" + "/ckb/rss", "translate": False},
+    {"url": "https://" + "www.aljazeera.net" + "/rss/news", "translate": True}
 ]
 
 def load_sent():
@@ -62,7 +62,7 @@ def translate_to_kurdish(text):
         return text
     try:
         clean = re.sub(r'^(JUST IN|BREAKING|عاجل)\s*[:|]\s*', 'بەپەلە: ', text, flags=re.I)
-        url = "https://googleapis.com" + "/translate_a/single"
+        url = "https://" + "https://googleapis.com" + "/translate_a/single"
         params = {"client": "gtx", "sl": "auto", "tl": "ckb", "dt": "t", "q": clean}
         res = requests.get(url, params=params, timeout=10).json()
         translated = "".join([item[0] for item in res[0]])
@@ -83,7 +83,7 @@ def detect_type_emoji(text, fallback):
 def send_telegram_message(msg):
     if not BOT_TOKEN or not CHANNEL_ID:
         raise ValueError("BOT_TOKEN یان CHANNEL_ID بەتاڵە!")
-    url = "https://telegram.org" + "/bot" + BOT_TOKEN + "/sendMessage"
+    url = "https://" + "api.telegram.org" + "/bot" + BOT_TOKEN + "/sendMessage"
     payload = {
         "chat_id": CHANNEL_ID,
         "text": msg,
@@ -100,7 +100,7 @@ def fetch_telegram_channels(sent_ids):
     headers = {"User-Agent": "Mozilla/5.0"}
     for ch in TELEGRAM_CHANNELS:
         try:
-            page_url = "https://t.me" + "/s/" + ch["username"]
+            page_url = "https://" + "t.me" + "/s/" + ch["username"]
             res = requests.get(page_url, headers=headers, timeout=15)
             soup = BeautifulSoup(res.text, "html.parser")
             messages = soup.select(".tgme_widget_message_wrap")[-3:]
