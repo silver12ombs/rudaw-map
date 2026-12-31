@@ -50,7 +50,30 @@ def clean_links_and_tags(text):
     text = re.sub(r'https?://\S+', '', text)
     text = re.sub(r't\.me/\S+', '', text)
     text = re.sub(r'@\w+', '', text)
-    return text.strip()
+    # سڕینەوەی ناوی کەناڵەکان ئەگەر لە ناو دەقەکەدا هەبن
+    noise_phrases = [
+        r'Peace breakout\s*\|?\s*شکاندنی ئاشتی',
+        r'FrontLine\s*\|?\s*بەرەی جەنگ',
+        r'THE DARK KNIGHT',
+        r'Watcher Guru',
+        r'NotCoin Kurdish',
+        r'ئابووریناس'
+    ]
+    for pattern in noise_phrases:
+        text = re.sub(pattern, '', text, flags=re.I)
+    # پاککردنەوەی دێڕە بەتاڵە زیادەکان
+    lines = [line.strip() for line in text.split('\n') if line.strip()]
+    return '\n'.join(lines).strip()
+
+def is_junk_post(text):
+    clean = re.sub(r'[:|\-—\.\s؟!]', '', text).lower()
+    junk_list = [
+        'justin', 'breaking', 'عاجل', 'نوێترینهەواڵ', 'بەپەلە',
+        'peacebreakout', 'شکاندنیاشتی', 'frontline', 'بەرەییجەنگ'
+    ]
+    if clean in junk_list or len(clean) < 18:
+        return True
+    return False
 
 def needs_kurdish_translation(text):
     if re.search(r'[ڕڵڤێۆەگچپژ]', text):
@@ -61,10 +84,10 @@ def translate_to_kurdish(text):
     if not needs_kurdish_translation(text):
         return text
     try:
-        clean = re.sub(r'^(JUST IN|BREAKING|عاجل)\s*[:|]\s*', 'بەپەلە: ', text, flags=re.I)
+        clean = re.sub(r'^(JUST IN|BREAKING|عاجل)\s*[:|\-—]\s*', 'بەپەلە: ', text, flags=re.I)
         url = "https://" + "https://googleapis.com" + "/translate_a/single"
         params = {"client": "gtx", "sl": "auto", "tl": "ckb", "dt": "t", "q": clean}
-        res = requests.get(url, params=params, timeout=10).json()
+        res = requests.get(url, params=params, timeout=12).json()
         translated = "".join([item[0] for item in res[0]])
         return translated.replace("ئەمەریکا", "ئەمریکا").replace("بیتکۆین", "بیتکۆین (BTC)")
     except Exception:
@@ -95,6 +118,14 @@ def send_telegram_message(msg):
         raise RuntimeError(f"هەڵەی تێلێگرام: {data}")
     return True
 
+def format_post_text(emoji, text):
+    lines = [l.strip() for l in text.split('\n') if l.strip()]
+    if len(lines) > 1:
+        title = lines[0]
+        body = "\n\n".join(lines[1:])
+        return f"{emoji} <b>{title}</b>\n\n{body}"
+    return f"{emoji} <b>{text}</b>"
+
 def fetch_telegram_channels(sent_ids):
     new_items = []
     headers = {"User-Agent": "Mozilla/5.0"}
@@ -113,19 +144,17 @@ def fetch_telegram_channels(sent_ids):
                 if msg_id in sent_ids:
                     continue
                 raw_text = clean_links_and_tags(text_el.get_text(separator="\n"))
-                if len(raw_text) < 10 or is_sports_news(raw_text):
+                if is_junk_post(raw_text) or is_sports_news(raw_text):
                     continue
-                lines = [l.strip() for l in raw_text.split("\n") if len(l.strip()) > 4]
-                short_title = lines[0] if lines else raw_text
-                if len(short_title) > 250:
-                    short_title = short_title[:247] + "..."
-                title_ku = clean_links_and_tags(translate_to_kurdish(short_title))
-                if len(title_ku) < 8 or is_sports_news(title_ku):
+                if len(raw_text) > 1200:
+                    raw_text = raw_text[:1197] + "..."
+                full_ku = clean_links_and_tags(translate_to_kurdish(raw_text))
+                if is_junk_post(full_ku) or is_sports_news(full_ku):
                     continue
                 new_items.append({
                     "id": msg_id,
-                    "title": title_ku,
-                    "emoji": detect_type_emoji(raw_text + " " + title_ku, ch["defaultType"])
+                    "text": full_ku,
+                    "emoji": detect_type_emoji(raw_text + " " + full_ku, ch["defaultType"])
                 })
         except Exception as e:
             print(f"Error fetching {ch['username']}: {e}")
@@ -141,15 +170,24 @@ def fetch_rss_feeds(sent_ids):
                 if not news_id or news_id in sent_ids:
                     continue
                 title = clean_links_and_tags(entry.get("title", ""))
-                if not title or is_sports_news(title):
+                summary = BeautifulSoup(entry.get("summary", ""), "html.parser").get_text()
+                summary = clean_links_and_tags(summary)
+                
+                full_text = title
+                if summary and summary != title and len(summary) > 15:
+                    if len(summary) > 600:
+                        summary = summary[:597] + "..."
+                    full_text = f"{title}\n{summary}"
+                
+                if is_junk_post(full_text) or is_sports_news(full_text):
                     continue
-                title_ku = clean_links_and_tags(translate_to_kurdish(title)) if feed["translate"] else title
-                if len(title_ku) < 8 or is_sports_news(title_ku):
+                full_ku = clean_links_and_tags(translate_to_kurdish(full_text)) if feed["translate"] else full_text
+                if is_junk_post(full_ku) or is_sports_news(full_ku):
                     continue
                 new_items.append({
                     "id": news_id,
-                    "title": title_ku,
-                    "emoji": detect_type_emoji(title_ku, "general")
+                    "text": full_ku,
+                    "emoji": detect_type_emoji(full_ku, "general")
                 })
         except Exception as e:
             print(f"Error RSS: {e}")
@@ -164,7 +202,7 @@ def main():
     print(f"ژمارەی هەواڵە دۆزراوەکان: {len(all_news)}")
 
     for item in all_news:
-        message = f"{item['emoji']} <b>{item['title']}</b>"
+        message = format_post_text(item["emoji"], item["text"])
         send_telegram_message(message)
         sent_ids.append(item["id"])
         time.sleep(1.5)
