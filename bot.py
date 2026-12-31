@@ -12,18 +12,18 @@ CHANNEL_ID = os.environ.get("CHANNEL_ID", "").strip()
 SENT_FILE = "sent_news.json"
 
 TELEGRAM_CHANNELS = [
-    {"username": "frontlinek", "name": "FrontLine | بەرەی جەنگ", "defaultType": "security"},
-    {"username": "aidoco", "name": "Peace Breakout | شکاندنی ئاشتی", "defaultType": "security"},
-    {"username": "OutEco", "name": "ئابووریناس", "defaultType": "economy"},
-    {"username": "KNIGHT_1L", "name": "THE DARK KNIGHT", "defaultType": "security"},
-    {"username": "notcoin_kurdish", "name": "NotCoin Kurdish", "defaultType": "economy"},
-    {"username": "WatcherGuru", "name": "Watcher Guru", "defaultType": "economy"}
+    {"username": "frontlinek", "defaultType": "security"},
+    {"username": "aidoco", "defaultType": "security"},
+    {"username": "OutEco", "defaultType": "economy"},
+    {"username": "KNIGHT_1L", "defaultType": "security"},
+    {"username": "notcoin_kurdish", "defaultType": "economy"},
+    {"username": "WatcherGuru", "defaultType": "economy"}
 ]
 
 RSS_FEEDS = [
-    {"name": "ڕووداو", "url": "https://rudaw.net", "translate": False},
-    {"name": "کوردستان ٢٤", "url": "https://kurdistan24.net", "translate": False},
-    {"name": "ئەلجەزیرە", "url": "https://aljazeera.net", "translate": True}
+    {"url": "https://rudaw.net", "translate": False},
+    {"url": "https://kurdistan24.net", "translate": False},
+    {"url": "https://aljazeera.net", "translate": True}
 ]
 
 def load_sent():
@@ -45,6 +45,12 @@ def is_sports_news(text):
         'وەرزش', 'كرة القدم', 'ريال مدريد', 'برشلونة', 'رياضة', 'مباراة', 'football', 'soccer', 'fifa', 'uefa'
     ]
     return any(k in lower for k in sports_keywords)
+
+def clean_links_and_tags(text):
+    text = re.sub(r'https?://\S+', '', text)
+    text = re.sub(r't\.me/\S+', '', text)
+    text = re.sub(r'@\w+', '', text)
+    return text.strip()
 
 def needs_kurdish_translation(text):
     if re.search(r'[ڕڵڤێۆەگچپژ]', text):
@@ -76,15 +82,14 @@ def detect_type_emoji(text, fallback):
 
 def send_telegram_message(msg):
     if not BOT_TOKEN or not CHANNEL_ID:
-        raise ValueError("BOT_TOKEN یان CHANNEL_ID لە GitHub Secrets بەتاڵە!")
-    url = f"https://telegram.org{BOT_TOKEN}/sendMessage"
+        raise ValueError("BOT_TOKEN یان CHANNEL_ID بەتاڵە!")
+    url = "https://telegram.org" + BOT_TOKEN + "/sendMessage"
     payload = {
         "chat_id": CHANNEL_ID,
         "text": msg,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": False
+        "parse_mode": "HTML"
     }
-    res = requests.post(url, json=payload, timeout=10)
+    res = requests.post(url, json=payload, timeout=15)
     data = res.json()
     if not data.get("ok"):
         raise RuntimeError(f"هەڵەی تێلێگرام: {data}")
@@ -95,7 +100,8 @@ def fetch_telegram_channels(sent_ids):
     headers = {"User-Agent": "Mozilla/5.0"}
     for ch in TELEGRAM_CHANNELS:
         try:
-            res = requests.get(f"https://t.me{ch['username']}", headers=headers, timeout=10)
+            page_url = "https://t.me" + ch["username"]
+            res = requests.get(page_url, headers=headers, timeout=15)
             soup = BeautifulSoup(res.text, "html.parser")
             messages = soup.select(".tgme_widget_message_wrap")[-3:]
             for msg in messages:
@@ -106,21 +112,19 @@ def fetch_telegram_channels(sent_ids):
                 msg_id = link_el["href"]
                 if msg_id in sent_ids:
                     continue
-                raw_text = text_el.get_text(separator="\n").strip()
+                raw_text = clean_links_and_tags(text_el.get_text(separator="\n"))
                 if len(raw_text) < 10 or is_sports_news(raw_text):
                     continue
                 lines = [l.strip() for l in raw_text.split("\n") if len(l.strip()) > 4]
                 short_title = lines[0] if lines else raw_text
-                if len(short_title) > 220:
-                    short_title = short_title[:217] + "..."
-                title_ku = translate_to_kurdish(short_title)
-                if is_sports_news(title_ku):
+                if len(short_title) > 250:
+                    short_title = short_title[:247] + "..."
+                title_ku = clean_links_and_tags(translate_to_kurdish(short_title))
+                if len(title_ku) < 8 or is_sports_news(title_ku):
                     continue
                 new_items.append({
                     "id": msg_id,
                     "title": title_ku,
-                    "source": ch["name"],
-                    "url": msg_id,
                     "emoji": detect_type_emoji(raw_text + " " + title_ku, ch["defaultType"])
                 })
         except Exception as e:
@@ -136,21 +140,19 @@ def fetch_rss_feeds(sent_ids):
                 news_id = entry.get("id") or entry.get("link")
                 if not news_id or news_id in sent_ids:
                     continue
-                title = entry.get("title", "").strip()
-                if is_sports_news(title):
+                title = clean_links_and_tags(entry.get("title", ""))
+                if not title or is_sports_news(title):
                     continue
-                title_ku = translate_to_kurdish(title) if feed["translate"] else title
-                if is_sports_news(title_ku):
+                title_ku = clean_links_and_tags(translate_to_kurdish(title)) if feed["translate"] else title
+                if len(title_ku) < 8 or is_sports_news(title_ku):
                     continue
                 new_items.append({
                     "id": news_id,
                     "title": title_ku,
-                    "source": feed["name"],
-                    "url": entry.get("link", ""),
                     "emoji": detect_type_emoji(title_ku, "general")
                 })
         except Exception as e:
-            print(f"Error RSS {feed['name']}: {e}")
+            print(f"Error RSS: {e}")
     return new_items
 
 def main():
@@ -162,12 +164,7 @@ def main():
     print(f"ژمارەی هەواڵە دۆزراوەکان: {len(all_news)}")
 
     for item in all_news:
-        message = (
-            f"{item['emoji']} <b>{item['title']}</b>\n\n"
-            f"📡 سەرچاوە: {item['source']}\n"
-            f"🔗 <a href=\"{item['url']}\">بینینی سەرچاوە</a> | "
-            f"🗺 <a href=\"https://github.io\">نەخشەی زیندوو</a>"
-        )
+        message = f"{item['emoji']} <b>{item['title']}</b>"
         send_telegram_message(message)
         sent_ids.append(item["id"])
         time.sleep(1.5)
