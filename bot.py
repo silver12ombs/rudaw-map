@@ -6,8 +6,8 @@ import requests
 import feedparser
 from bs4 import BeautifulSoup
 
-BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHANNEL_ID = os.environ.get("CHANNEL_ID")
+BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
+CHANNEL_ID = os.environ.get("CHANNEL_ID", "").strip()
 
 SENT_FILE = "sent_news.json"
 
@@ -75,6 +75,8 @@ def detect_type_emoji(text, fallback):
     return {"security": "🔴", "economy": "🟣", "weather": "🟡"}.get(fallback, "🟢")
 
 def send_telegram_message(msg):
+    if not BOT_TOKEN or not CHANNEL_ID:
+        raise ValueError("BOT_TOKEN یان CHANNEL_ID لە GitHub Secrets بەتاڵە!")
     url = f"https://telegram.org{BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": CHANNEL_ID,
@@ -82,15 +84,20 @@ def send_telegram_message(msg):
         "parse_mode": "HTML",
         "disable_web_page_preview": False
     }
-    requests.post(url, json=payload, timeout=10)
+    res = requests.post(url, json=payload, timeout=10)
+    data = res.json()
+    if not data.get("ok"):
+        raise RuntimeError(f"هەڵەی تێلێگرام: {data}")
+    return True
 
 def fetch_telegram_channels(sent_ids):
     new_items = []
+    headers = {"User-Agent": "Mozilla/5.0"}
     for ch in TELEGRAM_CHANNELS:
         try:
-            res = requests.get(f"https://t.me{ch['username']}", timeout=10)
+            res = requests.get(f"https://t.me{ch['username']}", headers=headers, timeout=10)
             soup = BeautifulSoup(res.text, "html.parser")
-            messages = soup.select(".tgme_widget_message_wrap")[-5:]
+            messages = soup.select(".tgme_widget_message_wrap")[-3:]
             for msg in messages:
                 text_el = msg.select_one(".tgme_widget_message_text")
                 link_el = msg.select_one("a.tgme_widget_message_date")
@@ -116,8 +123,8 @@ def fetch_telegram_channels(sent_ids):
                     "url": msg_id,
                     "emoji": detect_type_emoji(raw_text + " " + title_ku, ch["defaultType"])
                 })
-        except Exception:
-            continue
+        except Exception as e:
+            print(f"Error fetching {ch['username']}: {e}")
     return new_items
 
 def fetch_rss_feeds(sent_ids):
@@ -125,7 +132,7 @@ def fetch_rss_feeds(sent_ids):
     for feed in RSS_FEEDS:
         try:
             parsed = feedparser.parse(feed["url"])
-            for entry in parsed.entries[:5]:
+            for entry in parsed.entries[:4]:
                 news_id = entry.get("id") or entry.get("link")
                 if not news_id or news_id in sent_ids:
                     continue
@@ -142,31 +149,8 @@ def fetch_rss_feeds(sent_ids):
                     "url": entry.get("link", ""),
                     "emoji": detect_type_emoji(title_ku, "general")
                 })
-        except Exception:
-            continue
-    return new_items
-
-def fetch_earthquakes(sent_ids):
-    new_items = []
-    try:
-        res = requests.get("https://usgs.gov", timeout=10).json()
-        for eq in res.get("features", []):
-            eq_id = eq.get("id")
-            if eq_id in sent_ids:
-                continue
-            lng, lat, _ = eq["geometry"]["coordinates"]
-            if 20 <= lat <= 45 and 25 <= lng <= 65:
-                mag = round(eq["properties"]["mag"], 1)
-                place_ku = translate_to_kurdish(eq["properties"]["place"])
-                new_items.append({
-                    "id": eq_id,
-                    "title": f"بوومەلەرزەیەک بە گوڕی {mag} پلەی ڕێختەر ڕوویدا ({place_ku})",
-                    "source": "USGS فەرمی",
-                    "url": eq["properties"]["url"],
-                    "emoji": "🟡"
-                })
-    except Exception:
-        pass
+        except Exception as e:
+            print(f"Error RSS {feed['name']}: {e}")
     return new_items
 
 def main():
@@ -174,7 +158,8 @@ def main():
     all_news = []
     all_news.extend(fetch_telegram_channels(sent_ids))
     all_news.extend(fetch_rss_feeds(sent_ids))
-    all_news.extend(fetch_earthquakes(sent_ids))
+
+    print(f"ژمارەی هەواڵە دۆزراوەکان: {len(all_news)}")
 
     for item in all_news:
         message = (
