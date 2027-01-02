@@ -23,9 +23,9 @@ TELEGRAM_CHANNELS = [
 ]
 
 RSS_FEEDS = [
-    {"url": "https://" + "www.rudaw.net" + "/sorani/rss", "translate": False},
-    {"url": "https://" + "www.kurdistan24.net" + "/ckb/rss", "translate": False},
-    {"url": "https://" + "www.aljazeera.net" + "/rss/news", "translate": True}
+    {"url": "https://rudaw.net", "translate": False},
+    {"url": "https://kurdistan24.net", "translate": False},
+    {"url": "https://aljazeera.net", "translate": True}
 ]
 
 LOCATIONS = [
@@ -52,9 +52,10 @@ LOCATIONS = [
     {"keys": ["حەلەب", "حلب", "aleppo"], "lat": 36.2021, "lng": 37.1343, "zoom": 9},
     {"keys": ["سووریا", "سوريا", "syria"], "lat": 34.8021, "lng": 38.9968, "zoom": 6},
     {"keys": ["غەززە", "غزة", "gaza"], "lat": 31.5017, "lng": 34.4668, "zoom": 10},
-    {"keys": ["ئیسرائیل", "إسرائيل", "israel", "تەلئەبیب"], "lat": 31.0461, "lng": 34.8516, "zoom": 7},
+    {"keys": ["ئیسرائیل", "إسرائيل", "israel", "تەلئەبیب", "قودس"], "lat": 31.0461, "lng": 34.8516, "zoom": 7},
     {"keys": ["لوبنان", "لبنان", "lebanon", "بەیرووت"], "lat": 33.8938, "lng": 35.5018, "zoom": 8},
     {"keys": ["یەمەن", "اليمن", "yemen", "سەنعا"], "lat": 15.5527, "lng": 48.5164, "zoom": 6},
+    {"keys": ["ئیمارات", "دووبەی", "دبي", "uae", "dubai"], "lat": 24.4539, "lng": 54.3773, "zoom": 7},
     {"keys": ["ئۆکراینا", "أوكرانيا", "ukraine", "کیێڤ"], "lat": 48.3794, "lng": 31.1656, "zoom": 6},
     {"keys": ["ڕووسیا", "روسيا", "russia", "مۆسکۆ"], "lat": 55.7558, "lng": 37.6173, "zoom": 5},
     {"keys": ["ئەمریکا", "واشنتن", "washington", "usa", "trump", "ترەمپ"], "lat": 38.9072, "lng": -77.0369, "zoom": 5},
@@ -70,6 +71,7 @@ def load_sent():
 def save_sent(sent_list):
     with open(SENT_FILE, "w", encoding="utf-8") as f:
         json.dump(sent_list[-300:], f, ensure_ascii=False, indent=2)
+
 def is_sports_news(text):
     lower = text.lower()
     sports_keywords = [
@@ -104,7 +106,6 @@ def is_junk_post(text):
         'peacebreakout', 'شکاندنیاشتی', 'frontline', 'بەرەییجەنگ'
     ]
     return clean in junk_list or len(clean) < 18
-
 def needs_kurdish_translation(text):
     if re.search(r'[ڕڵڤێۆەگچپژ]', text):
         return False
@@ -115,7 +116,7 @@ def translate_to_kurdish(text):
         return text
     try:
         clean = re.sub(r'^(JUST IN|BREAKING|عاجل)\s*[:|\-—]\s*', 'بەپەلە: ', text, flags=re.I)
-        url = "https://" + "https://googleapis.com" + "/translate_a/single"
+        url = "https://googleapis.com"
         params = {"client": "gtx", "sl": "auto", "tl": "ckb", "dt": "t", "q": clean}
         res = requests.get(url, params=params, timeout=12).json()
         translated = "".join([item[0] for item in res[0]])
@@ -126,27 +127,28 @@ def translate_to_kurdish(text):
 def detect_type_emoji(text, fallback):
     lower = text.lower()
     if any(k in lower for k in ['هێرش', 'بۆردوومان', 'تەقینەوە', 'سەربازی', 'مووشەک', 'درۆن', 'شەڕ', 'هجوم', 'قصف', 'war', 'attack', 'missile']):
-        return "🔴", "#e53935"
+        return "🔴", "#ff3b30"
     if any(k in lower for k in ['دۆلار', 'زێڕ', 'بیتکۆین', 'کریپتۆ', 'نەوت', 'ئابووری', 'بانک', 'bitcoin', 'crypto', 'gold', 'oil', 'economy']):
-        return "🟣", "#8e24aa"
+        return "🟣", "#af52de"
     if any(k in lower for k in ['باران', 'لافاو', 'بوومەلەرزە', 'کەشوهەوا', 'زلزال', 'earthquake']):
-        return "🟡", "#fdd835"
-    colors = {"security": ("🔴", "#e53935"), "economy": ("🟣", "#8e24aa"), "weather": ("🟡", "#fdd835")}
-    return colors.get(fallback, ("🟢", "#43a047"))
+        return "🟡", "#ffcc00"
+    colors = {"security": ("🔴", "#ff3b30"), "economy": ("🟣", "#af52de"), "weather": ("🟡", "#ffcc00")}
+    return colors.get(fallback, ("🟢", "#34c759"))
 
 def detect_location(text):
     lower = text.lower()
     for loc in LOCATIONS:
         if any(k in lower for k in loc["keys"]):
             return loc["lat"], loc["lng"], loc["zoom"]
-    return None
+    return 35.5000, 44.5000, 6
 
 def generate_map_image(lat, lng, zoom, color):
     try:
-        tile_url = "https://" + "https://cartocdn.com" + "/rastertiles/voyager/{z}/{x}/{y}.png"
-        m = StaticMap(600, 340, url_template=tile_url)
-        m.add_marker(CircleMarker((lng, lat), "#ffffff", 18))
-        m.add_marker(CircleMarker((lng, lat), color, 12))
+        tile_url = "https://cartocdn.com{z}/{x}/{y}.png"
+        m = StaticMap(650, 360, url_template=tile_url)
+        m.add_marker(CircleMarker((lng, lat), color, 26))
+        m.add_marker(CircleMarker((lng, lat), "#ffffff", 16))
+        m.add_marker(CircleMarker((lng, lat), color, 11))
         image = m.render(zoom=zoom)
         buf = io.BytesIO()
         image.save(buf, format="PNG")
@@ -159,30 +161,33 @@ def generate_map_image(lat, lng, zoom, color):
 def send_telegram_post(msg, map_buf=None):
     if not BOT_TOKEN or not CHANNEL_ID:
         return
-    base_url = "https://" + "api.telegram.org" + "/bot" + BOT_TOKEN
+    base_url = f"https://telegram.org{BOT_TOKEN}"
     if map_buf and len(msg) <= 1000:
-        url = base_url + "/sendPhoto"
+        url = f"{base_url}/sendPhoto"
         files = {"photo": ("map.png", map_buf, "image/png")}
         data = {"chat_id": CHANNEL_ID, "caption": msg, "parse_mode": "HTML"}
         res = requests.post(url, data=data, files=files, timeout=20).json()
         if res.get("ok"):
             return
-    url = base_url + "/sendMessage"
+    url = f"{base_url}/sendMessage"
     payload = {"chat_id": CHANNEL_ID, "text": msg, "parse_mode": "HTML"}
     requests.post(url, json=payload, timeout=15)
 
 def format_post_text(emoji, text):
     lines = [l.strip() for l in text.split('\n') if l.strip()]
+    footer = "\n\n📡 @hawall16 | هەواڵی بەپەلە"
     if len(lines) > 1:
-        return f"{emoji} <b>{lines[0]}</b>\n\n" + "\n\n".join(lines[1:])
-    return f"{emoji} <b>{text}</b>"
+        body = f"{emoji} <b>{lines[0]}</b>\n\n" + "\n\n".join(lines[1:])
+    else:
+        body = f"{emoji} <b>{text}</b>"
+    return (body + footer)[:1000]
 
 def fetch_telegram_channels(sent_ids):
     new_items = []
     headers = {"User-Agent": "Mozilla/5.0"}
     for ch in TELEGRAM_CHANNELS:
         try:
-            page_url = "https://" + "t.me" + "/s/" + ch["username"]
+            page_url = f"https://t.me{ch['username']}"
             res = requests.get(page_url, headers=headers, timeout=15)
             soup = BeautifulSoup(res.text, "html.parser")
             for msg in soup.select(".tgme_widget_message_wrap")[-3:]:
@@ -196,8 +201,8 @@ def fetch_telegram_channels(sent_ids):
                 raw_text = clean_links_and_tags(text_el.get_text(separator="\n"))
                 if is_junk_post(raw_text) or is_sports_news(raw_text):
                     continue
-                if len(raw_text) > 950:
-                    raw_text = raw_text[:947] + "..."
+                if len(raw_text) > 850:
+                    raw_text = raw_text[:847] + "..."
                 full_ku = clean_links_and_tags(translate_to_kurdish(raw_text))
                 if is_junk_post(full_ku) or is_sports_news(full_ku):
                     continue
@@ -219,7 +224,7 @@ def fetch_rss_feeds(sent_ids):
                     continue
                 title = clean_links_and_tags(entry.get("title", ""))
                 summary = clean_links_and_tags(BeautifulSoup(entry.get("summary", ""), "html.parser").get_text())
-                full_text = f"{title}\n{summary[:500]}" if summary and summary != title and len(summary) > 15 else title
+                full_text = f"{title}\n{summary[:450]}" if summary and summary != title and len(summary) > 15 else title
                 if is_junk_post(full_text) or is_sports_news(full_text):
                     continue
                 full_ku = clean_links_and_tags(translate_to_kurdish(full_text)) if feed["translate"] else full_text
@@ -252,3 +257,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
