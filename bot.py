@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import time
 import requests
@@ -32,6 +33,19 @@ def load_history():
 def save_history(history):
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump(history[-500:], f, ensure_ascii=False, indent=2)
+
+def clean_text(text):
+    # سڕینەوەی هەموو جۆرە لینکێک (http, https, t.me)
+    text = re.sub(r'https?:\S+|t\.me\S+', '', text)
+    # سڕینەوەی یوزەرنەیم (@...)
+    text = re.sub(r'@\w+', '', text)
+    # سڕینەوەی ئاڵای وڵاتان (Regional Indicator Symbols)
+    text = re.sub(r'[\U0001F1E6-\U0001F1FF]{2}', '', text)
+    # سڕینەوەی ئیمۆجییەکانی 🔴 و ⚠️ ئەگەر لە پۆستە ئەسڵییەکەدا هەبن بۆ ئەوەی دووبارە نەبنەوە
+    text = text.replace('🔴', '').replace('⚠️', '')
+    # ڕێکخستنەوەی دێڕ و بۆشاییە زیادەکان
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    return "\n".join(lines).strip()
 
 def translate_to_kurdish(text):
     kurdish_chars = set("پچژڤگڵڕێۆە")
@@ -89,11 +103,12 @@ def scrape_channel(channel, sent_history):
             if text_div:
                 for br in text_div.find_all("br"):
                     br.replace_with("\n")
-                message_text = text_div.get_text().strip()
+                raw_text = text_div.get_text().strip()
+                cleaned_text = clean_text(raw_text)
                 
-                if message_text:
-                    clean_kurdish_text = translate_to_kurdish(message_text)
-                    final_message = f"🔴 {clean_kurdish_text}"
+                if cleaned_text:
+                    kurdish_text = translate_to_kurdish(cleaned_text)
+                    final_message = f"🔴 {kurdish_text}"
                     
                     if send_telegram_message(final_message):
                         print(f"Sent successfully: {post_id}")
