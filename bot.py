@@ -5,7 +5,7 @@ import requests
 from bs4 import BeautifulSoup
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
-CHAT_ID = os.environ.get("CHAT_ID")
+CHANNEL_ID = os.environ.get("CHANNEL_ID")
 
 CHANNELS = [
     "frontlinek",
@@ -33,13 +33,13 @@ def save_history(history):
         json.dump(history[-500:], f, ensure_ascii=False, indent=2)
 
 def send_telegram_message(text):
-    if not BOT_TOKEN or not CHAT_ID:
-        print("Error: BOT_TOKEN or CHAT_ID is missing!")
+    if not BOT_TOKEN or not CHANNEL_ID:
+        print("Error: BOT_TOKEN or CHANNEL_ID is missing!")
         return False
         
     api_url = "https:" + SLASH + SLASH + "api.telegram.org" + SLASH + "bot" + str(BOT_TOKEN) + SLASH + "sendMessage"
     payload = {
-        "chat_id": CHAT_ID,
+        "chat_id": CHANNEL_ID,
         "text": text,
         "parse_mode": "HTML",
         "disable_web_page_preview": False
