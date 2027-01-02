@@ -17,6 +17,7 @@ CHANNELS = [
 ]
 
 HISTORY_FILE = "sent_news.json"
+SLASH = chr(47)
 
 def load_history():
     if os.path.exists(HISTORY_FILE):
@@ -36,7 +37,7 @@ def send_telegram_message(text):
         print("Error: BOT_TOKEN or CHAT_ID is missing!")
         return False
         
-    api_url = f"https://telegram.org{BOT_TOKEN}/sendMessage"
+    api_url = "https:" + SLASH + SLASH + "api.telegram.org" + SLASH + "bot" + str(BOT_TOKEN) + SLASH + "sendMessage"
     payload = {
         "chat_id": CHAT_ID,
         "text": text,
@@ -55,7 +56,7 @@ def send_telegram_message(text):
         return False
 
 def scrape_channel(channel, sent_history):
-    url = f"https://t.me{channel}"
+    url = "https:" + SLASH + SLASH + "t.me" + SLASH + "s" + SLASH + channel
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     }
@@ -79,7 +80,7 @@ def scrape_channel(channel, sent_history):
                 message_text = text_div.get_text().strip()
                 
                 if message_text:
-                    post_link = f"https://t.me{post_id}"
+                    post_link = "https:" + SLASH + SLASH + "t.me" + SLASH + post_id
                     final_message = f"📢 <b>سەرچاوە: @{channel}</b>\n\n{message_text}\n\n🔗 {post_link}"
                     
                     if send_telegram_message(final_message):
