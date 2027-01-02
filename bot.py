@@ -73,11 +73,32 @@ def remove_all_emojis(text):
     return "".join(clean)
 
 def clean_text(text):
+    # ١. سڕینەوەی هەموو شتێک لە یەکەم هاشتاگ (#) بە دواوە تا کۆتایی پۆستەکە
+    text = re.split(r'#\S+', text)[0]
+    
+    # ٢. سڕینەوەی بەشی نرخی دراوەکان یان وشەی "چەناڵی:" ئەگەر پێش هاشتاگیش هەبن
+    text = re.split(r'(?:نرخی دراوە|چەناڵی\s*:|کەناڵی\s*:|Channel\s*:)', text, flags=re.IGNORECASE)[0]
+    
+    # ٣. سڕینەوەی لینک و یوزەرنەیم
     text = re.sub(r'https?:\S+|t\.me\S+', '', text)
     text = re.sub(r'@\w+', '', text)
+    
+    # ٤. سڕینەوەی هەموو ئیمۆجییەکان
     text = remove_all_emojis(text)
+    
+    # ٥. سڕینەوەی پیتی دووبارەی بێمانا
     text = re.sub(r'(.)\1{3,}', r'\1', text)
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    
+    # ٦. لابردنی وشە زیادەکانی سەرەتای پۆست وەک "نوێترین هەواڵ" و "بەپەلە:"
+    lines = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line in ["-", "--", "---", "نوێترین هەواڵ", "بەپەلە", "بەپەلە:"]:
+            continue
+        line = re.sub(r'^(?:نوێترین هەواڵ|بەپەلە|عاجل|BREAKING)\s*:?\s*', '', line, flags=re.IGNORECASE).strip()
+        if line:
+            lines.append(line)
+            
     return "\n".join(lines).strip()
 
 def is_duplicate_news(new_text, sent_texts):
@@ -100,11 +121,9 @@ def is_valid_news(text, has_image):
     pure_text = re.sub(r'[^\w\s]', '', text).strip()
     words = pure_text.split()
 
-    # ئەگەر وێنەی لەگەڵ بێت، لانیکەم ٢ وشە یان ٨ پیت بەسە (وەک "ئاسمانی بەسڕا")
     if has_image:
         return len(words) >= 2 and len(pure_text) >= 8
 
-    # ئەگەر بێ وێنە بێت، دەبێت لانیکەم ٤ وشە یان ٢٢ پیت بێت تا وشەی وەک "بەپەلە" و "قەزوین" ڕابگرێت
     return len(words) >= 4 and len(pure_text) >= 22
 
 def translate_to_kurdish(text):
@@ -206,7 +225,8 @@ def scrape_channel(channel, history):
             
             if cleaned_text and is_valid_news(cleaned_text, has_image):
                 kurdish_text = translate_to_kurdish(cleaned_text)
-                kurdish_text = remove_all_emojis(kurdish_text).strip()
+                # دوای وەرگێڕانیش جارێکی تر پاککردنەوەکە جێبەجێ دەکاتەوە
+                kurdish_text = clean_text(kurdish_text)
                 
                 if kurdish_text and is_valid_news(kurdish_text, has_image):
                     if is_duplicate_news(kurdish_text, history["texts"]):
