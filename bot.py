@@ -53,7 +53,7 @@ def load_history():
 
 def save_history(history):
     history["ids"] = history["ids"][-600:]
-    history["texts"] = history["texts"][-250:]
+    history["texts"] = history["texts"][-300:]
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump(history, f, ensure_ascii=False, indent=2)
 
@@ -73,23 +73,13 @@ def remove_all_emojis(text):
     return "".join(clean)
 
 def clean_text(text):
-    # ١. سڕینەوەی هەموو شتێک لە یەکەم هاشتاگ (#) بە دواوە تا کۆتایی پۆستەکە
     text = re.split(r'#\S+', text)[0]
-    
-    # ٢. سڕینەوەی بەشی نرخی دراوەکان یان وشەی "چەناڵی:" ئەگەر پێش هاشتاگیش هەبن
     text = re.split(r'(?:نرخی دراوە|چەناڵی\s*:|کەناڵی\s*:|Channel\s*:)', text, flags=re.IGNORECASE)[0]
-    
-    # ٣. سڕینەوەی لینک و یوزەرنەیم
     text = re.sub(r'https?:\S+|t\.me\S+', '', text)
     text = re.sub(r'@\w+', '', text)
-    
-    # ٤. سڕینەوەی هەموو ئیمۆجییەکان
     text = remove_all_emojis(text)
-    
-    # ٥. سڕینەوەی پیتی دووبارەی بێمانا
     text = re.sub(r'(.)\1{3,}', r'\1', text)
     
-    # ٦. لابردنی وشە زیادەکانی سەرەتای پۆست وەک "نوێترین هەواڵ" و "بەپەلە:"
     lines = []
     for line in text.splitlines():
         line = line.strip()
@@ -101,16 +91,31 @@ def clean_text(text):
             
     return "\n".join(lines).strip()
 
+def normalize_for_compare(text):
+    # تەنها نیشانەکانی خاڵبەندی لادەبات و پیتە کوردی و عەرەبییەکان وەک خۆیان دەهێڵێتەوە
+    text = re.sub(r'[.,:؛،؟!«»"\'\-\(\)\[\]]', ' ', text)
+    text = re.sub(r'\s+', ' ', text).strip().lower()
+    return text
+
 def is_duplicate_news(new_text, sent_texts):
-    clean_new = re.sub(r'[^\w\s]', '', new_text).strip().lower()
-    clean_new = re.sub(r'\s+', ' ', clean_new)
-    if len(clean_new) < 10:
+    clean_new = normalize_for_compare(new_text)
+    if len(clean_new) < 8:
         return False
         
-    for old_text in sent_texts[-200:]:
-        similarity = difflib.SequenceMatcher(None, clean_new, old_text).ratio()
-        if similarity >= 0.65:
+    new_words = set(clean_new.split())
+    
+    for old_text in sent_texts[-250:]:
+        # ١. ئەگەر ڕێژەی لێکچوونی پیتەکان ٥٥٪ یان زیاتر بێت، دووبارەیە
+        if difflib.SequenceMatcher(None, clean_new, old_text).ratio() >= 0.55:
             return True
+            
+        # ٢. ئەگەر وشە سەرەکییەکانیان زۆر لە یەک بچن (زیاتر لە ٦٠٪ی وشەکان هاوبەش بن)
+        old_words = set(old_text.split())
+        if len(new_words) >= 4 and len(old_words) >= 4:
+            common = new_words.intersection(old_words)
+            if len(common) / min(len(new_words), len(old_words)) >= 0.60:
+                return True
+                
     return False
 
 def is_valid_news(text, has_image):
@@ -118,7 +123,7 @@ def is_valid_news(text, has_image):
         if phrase in text:
             return False
 
-    pure_text = re.sub(r'[^\w\s]', '', text).strip()
+    pure_text = normalize_for_compare(text)
     words = pure_text.split()
 
     if has_image:
@@ -206,7 +211,7 @@ def scrape_channel(channel, history):
         soup = BeautifulSoup(response.text, "html.parser")
         messages = soup.find_all("div", class_="tgme_widget_message")
         
-        for msg in messages[-3:]:
+        for msg in messages[-2:]:
             post_id = msg.get("data-post")
             if not post_id or post_id in history["ids"]:
                 continue
@@ -225,7 +230,6 @@ def scrape_channel(channel, history):
             
             if cleaned_text and is_valid_news(cleaned_text, has_image):
                 kurdish_text = translate_to_kurdish(cleaned_text)
-                # دوای وەرگێڕانیش جارێکی تر پاککردنەوەکە جێبەجێ دەکاتەوە
                 kurdish_text = clean_text(kurdish_text)
                 
                 if kurdish_text and is_valid_news(kurdish_text, has_image):
@@ -238,8 +242,7 @@ def scrape_channel(channel, history):
                     if send_telegram_post(final_message, image_url):
                         print(f"Sent news: {post_id} (Image: {has_image})")
                         history["ids"].append(post_id)
-                        norm_text = re.sub(r'\s+', ' ', re.sub(r'[^\w\s]', '', kurdish_text)).strip().lower()
-                        history["texts"].append(norm_text)
+                        history["texts"].append(normalize_for_compare(kurdish_text))
                         time.sleep(2)
             else:
                 history["ids"].append(post_id)
