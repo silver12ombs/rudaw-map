@@ -36,7 +36,7 @@ def send_telegram_message(text):
         print("Error: BOT_TOKEN or CHAT_ID is missing!")
         return False
         
-    url = f"https://telegram.org{BOT_TOKEN}/sendMessage"
+    api_url = f"https://telegram.org{BOT_TOKEN}/sendMessage"
     payload = {
         "chat_id": CHAT_ID,
         "text": text,
@@ -44,7 +44,7 @@ def send_telegram_message(text):
         "disable_web_page_preview": False
     }
     try:
-        response = requests.post(url, json=payload, timeout=15)
+        response = requests.post(api_url, json=payload, timeout=15)
         if response.status_code == 200:
             return True
         else:
