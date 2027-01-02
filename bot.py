@@ -4,11 +4,9 @@ import time
 import requests
 from bs4 import BeautifulSoup
 
-# وەرگرتنی زانیارییە نهێنییەکان لە GitHub Secrets
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHAT_ID = os.environ.get("CHAT_ID")
 
-# لیستی کەناڵەکان (وەک ئەوەی لە لۆگەکەی تۆدا هەبوو)
 CHANNELS = [
     "frontlinek",
     "aidoco",
@@ -30,16 +28,15 @@ def load_history():
     return []
 
 def save_history(history):
-    # تەنها دوایین 500 پەیام هەڵدەگرێت بۆ ئەوەی فایلەکە زۆر گەورە نەبێت
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump(history[-500:], f, ensure_ascii=False, indent=2)
 
 def send_telegram_message(text):
     if not BOT_TOKEN or not CHAT_ID:
-        print("Error: BOT_TOKEN or CHAT_ID is missing in GitHub Secrets!")
+        print("Error: BOT_TOKEN or CHAT_ID is missing!")
         return False
         
-    url = f"https://telegram.org{BOT_TOKEN}/sendMessage"
+    url = "https://telegram.org" + str(BOT_TOKEN) + "/sendMessage"
     payload = {
         "chat_id": CHAT_ID,
         "text": text,
@@ -58,8 +55,7 @@ def send_telegram_message(text):
         return False
 
 def scrape_channel(channel, sent_history):
-    # لێرەدا سلاشەکان (/) بە دروستی دانراون بۆ خوێندنەوەی پێشبینیی کەناڵەکە
-    url = f"https://t.me{channel}"
+    url = "https://t.me" + channel
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     }
@@ -71,7 +67,6 @@ def scrape_channel(channel, sent_history):
         soup = BeautifulSoup(response.text, "html.parser")
         messages = soup.find_all("div", class_="tgme_widget_message")
         
-        # پشکنینی دوایین 3 پۆستی کەناڵەکە
         for msg in messages[-3:]:
             post_id = msg.get("data-post")
             if not post_id or post_id in sent_history:
@@ -79,18 +74,18 @@ def scrape_channel(channel, sent_history):
                 
             text_div = msg.find("div", class_="tgme_widget_message_text")
             if text_div:
-                # پاراستنی دێڕە نوێیەکان لە ناو پەیامەکەدا
                 for br in text_div.find_all("br"):
                     br.replace_with("\n")
                 message_text = text_div.get_text().strip()
                 
                 if message_text:
-                    final_message = f"📢 <b>سەرچاوە: @{channel}</b>\n\n{message_text}\n\n🔗 https://t.me{post_id}"
+                    post_link = "https://t.me" + post_id
+                    final_message = f"📢 <b>سەرچاوە: @{channel}</b>\n\n{message_text}\n\n🔗 {post_link}"
                     
                     if send_telegram_message(final_message):
                         print(f"Sent successfully: {post_id}")
                         sent_history.append(post_id)
-                        time.sleep(2)  # وەستانێکی کورت بۆ ئەوەی تێلیگرام بلۆکی نەکات
+                        time.sleep(2)
                         
     except Exception as e:
         print(f"Error {channel}: {e}")
