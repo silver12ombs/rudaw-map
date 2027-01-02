@@ -3,6 +3,7 @@ import json
 import time
 import requests
 from bs4 import BeautifulSoup
+from deep_translator import GoogleTranslator
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN")
 CHANNEL_ID = os.environ.get("CHANNEL_ID")
@@ -32,6 +33,18 @@ def save_history(history):
     with open(HISTORY_FILE, "w", encoding="utf-8") as f:
         json.dump(history[-500:], f, ensure_ascii=False, indent=2)
 
+def translate_to_kurdish(text):
+    kurdish_chars = set("پچژڤگڵڕێۆە")
+    if any(char in kurdish_chars for char in text):
+        return text
+        
+    try:
+        translated = GoogleTranslator(source='auto', target='ckb').translate(text)
+        return translated if translated else text
+    except Exception as e:
+        print(f"Translation error: {e}")
+        return text
+
 def send_telegram_message(text):
     if not BOT_TOKEN or not CHANNEL_ID:
         print("Error: BOT_TOKEN or CHANNEL_ID is missing!")
@@ -41,8 +54,7 @@ def send_telegram_message(text):
     payload = {
         "chat_id": CHANNEL_ID,
         "text": text,
-        "parse_mode": "HTML",
-        "disable_web_page_preview": False
+        "disable_web_page_preview": True
     }
     try:
         response = requests.post(api_url, json=payload, timeout=15)
@@ -80,8 +92,8 @@ def scrape_channel(channel, sent_history):
                 message_text = text_div.get_text().strip()
                 
                 if message_text:
-                    post_link = "https:" + SLASH + SLASH + "t.me" + SLASH + post_id
-                    final_message = f"📢 <b>سەرچاوە: @{channel}</b>\n\n{message_text}\n\n🔗 {post_link}"
+                    clean_kurdish_text = translate_to_kurdish(message_text)
+                    final_message = f"🔴 {clean_kurdish_text}"
                     
                     if send_telegram_message(final_message):
                         print(f"Sent successfully: {post_id}")
