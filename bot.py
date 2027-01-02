@@ -23,10 +23,8 @@ CHANNELS = [
 ]
 
 HISTORY_FILE = "sent_news.json"
-TEXT_HISTORY_FILE = "sent_texts.json"
 SLASH = chr(47)
 
-# وشە و دەستەواژە قەدەغەکراوەکان (ڕیکلام، پۆستی تایبەت، یان قسەی بێمانا)
 BLOCKED_PHRASES = [
     "لە چ ئارامییەکدا دەژیت",
     "بژی کوردستان",
@@ -41,56 +39,38 @@ BLOCKED_PHRASES = [
     "تکایە شێری بکەن"
 ]
 
-# وشە تەنهاکان کە بەبێ وێنە هیچ مانایەکیان نییە
-NOISE_WORDS = [
-    "بەپەلە",
-    "عاجل",
-    "breaking",
-    "هات",
-    "ئاگاداری",
-    "سەماوە",
-    "سڵاو",
-    "بەیانیتان باش",
-    "شەوتان شاد"
-]
-
-def load_json_file(filename):
-    if os.path.exists(filename):
+def load_history():
+    if os.path.exists(HISTORY_FILE):
         try:
-            with open(filename, "r", encoding="utf-8") as f:
-                return json.load(f)
+            with open(HISTORY_FILE, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, list):
+                    return {"ids": data, "texts": []}
+                return data
         except Exception:
-            return []
-    return []
+            return {"ids": [], "texts": []}
+    return {"ids": [], "texts": []}
 
-def save_json_file(filename, data, limit=500):
-    with open(filename, "w", encoding="utf-8") as f:
-        json.dump(data[-limit:], f, ensure_ascii=False, indent=2)
+def save_history(history):
+    history["ids"] = history["ids"][-600:]
+    history["texts"] = history["texts"][-250:]
+    with open(HISTORY_FILE, "w", encoding="utf-8") as f:
+        json.dump(history, f, ensure_ascii=False, indent=2)
 
 def remove_all_emojis(text):
-    emoji_pattern = re.compile(
-        "["
-        "\U0001F600-\U0001F64F"
-        "\U0001F300-\U0001F5FF"
-        "\U0001F680-\U0001F6FF"
-        "\U0001F1E0-\U0001F1FF"
-        "\U00002500-\U00002BEF"
-        "\U00002702-\U000027B0"
-        "\U000024C2-\U0001F251"
-        "\U0001f926-\U0001f937"
-        "\U00010000-\U0010ffff"
-        "\u2640-\u2642"
-        "\u2600-\u2B55"
-        "\u200d"
-        "\u23cf"
-        "\u23e9"
-        "\u231a"
-        "\ufe0f"
-        "\u3030"
-        "]+",
-        flags=re.UNICODE
-    )
-    return emoji_pattern.sub('', text)
+    clean = []
+    for char in text:
+        code = ord(char)
+        if (
+            0x1F000 <= code <= 0x1FAFF or
+            0x2600 <= code <= 0x27BF or
+            0x2300 <= code <= 0x23FF or
+            0x2B00 <= code <= 0x2BFF or
+            code in (0x200D, 0xFE0F)
+        ):
+            continue
+        clean.append(char)
+    return "".join(clean)
 
 def clean_text(text):
     text = re.sub(r'https?:\S+|t\.me\S+', '', text)
@@ -101,47 +81,50 @@ def clean_text(text):
     return "\n".join(lines).strip()
 
 def is_duplicate_news(new_text, sent_texts):
-    # پشکنین بۆ ئەوەی بزانێت ئەم هەواڵە پێشتر لە کەناڵێکی ترەوە نێردراوە یان نا
-    clean_new = re.sub(r'\s+', ' ', new_text).strip().lower()
+    clean_new = re.sub(r'[^\w\s]', '', new_text).strip().lower()
+    clean_new = re.sub(r'\s+', ' ', clean_new)
     if len(clean_new) < 10:
         return False
         
-    # پشکنینی دوایین 150 هەواڵی نێردراو
-    for old_text in sent_texts[-150:]:
-        # ئەگەر ڕێژەی لێکچوونی دەقەکان لە 68% زیاتر بێت، بە دووبارە دادەنرێت
+    for old_text in sent_texts[-200:]:
         similarity = difflib.SequenceMatcher(None, clean_new, old_text).ratio()
-        if similarity >= 0.68:
+        if similarity >= 0.65:
             return True
     return False
 
-def should_send_post(text, has_image):
+def is_valid_news(text, has_image):
     for phrase in BLOCKED_PHRASES:
         if phrase in text:
             return False
 
-    if has_image and len(text) >= 4:
-        return True
+    pure_text = re.sub(r'[^\w\s]', '', text).strip()
+    words = pure_text.split()
 
-    if text.lower() in NOISE_WORDS:
-        return False
+    # ئەگەر وێنەی لەگەڵ بێت، لانیکەم ٢ وشە یان ٨ پیت بەسە (وەک "ئاسمانی بەسڕا")
+    if has_image:
+        return len(words) >= 2 and len(pure_text) >= 8
 
-    words = text.split()
-    if len(words) < 3 and len(text) < 15:
-        return False
-
-    return True
+    # ئەگەر بێ وێنە بێت، دەبێت لانیکەم ٤ وشە یان ٢٢ پیت بێت تا وشەی وەک "بەپەلە" و "قەزوین" ڕابگرێت
+    return len(words) >= 4 and len(pure_text) >= 22
 
 def translate_to_kurdish(text):
     kurdish_chars = set("پچژڤگڵڕێۆە")
-    if any(char in kurdish_chars for char in text):
+    latin_letters = len(re.findall(r'[a-zA-Z]', text))
+    if any(char in kurdish_chars for char in text) and latin_letters < 10:
         return text
         
-    try:
-        translated = GoogleTranslator(source='auto', target='ckb').translate(text)
-        return translated if translated else text
-    except Exception as e:
-        print(f"Translation error: {e}")
-        return text
+    for attempt in range(2):
+        try:
+            translated = GoogleTranslator(source='auto', target='ckb').translate(text)
+            if translated and translated.strip():
+                return translated.strip()
+        except Exception as e:
+            print(f"Translation attempt {attempt+1} error: {e}")
+            time.sleep(1)
+            
+    if latin_letters > 15:
+        return ""
+    return text
 
 def extract_image_url(msg):
     photo_wrap = msg.find("a", class_="tgme_widget_message_photo_wrap")
@@ -191,7 +174,7 @@ def send_telegram_post(text, image_url=None):
         print(f"Send error: {e}")
         return False
 
-def scrape_channel(channel, sent_history, sent_texts):
+def scrape_channel(channel, history):
     url = "https:" + SLASH + SLASH + "t.me" + SLASH + "s" + SLASH + channel
     headers = {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
@@ -206,7 +189,7 @@ def scrape_channel(channel, sent_history, sent_texts):
         
         for msg in messages[-3:]:
             post_id = msg.get("data-post")
-            if not post_id or post_id in sent_history:
+            if not post_id or post_id in history["ids"]:
                 continue
                 
             image_url = extract_image_url(msg)
@@ -221,39 +204,34 @@ def scrape_channel(channel, sent_history, sent_texts):
                 
             cleaned_text = clean_text(raw_text)
             
-            if cleaned_text and should_send_post(cleaned_text, has_image):
+            if cleaned_text and is_valid_news(cleaned_text, has_image):
                 kurdish_text = translate_to_kurdish(cleaned_text)
                 kurdish_text = remove_all_emojis(kurdish_text).strip()
                 
-                if should_send_post(kurdish_text, has_image):
-                    # پشکنینی دووبارەبوونەوەی ناوەڕۆکی هەواڵەکە لە نێوان هەموو کەناڵەکاندا
-                    if is_duplicate_news(kurdish_text, sent_texts):
-                        print(f"Skipped duplicate content: {post_id}")
-                        sent_history.append(post_id)
+                if kurdish_text and is_valid_news(kurdish_text, has_image):
+                    if is_duplicate_news(kurdish_text, history["texts"]):
+                        print(f"Skipped duplicate: {post_id}")
+                        history["ids"].append(post_id)
                         continue
                         
                     final_message = f"🔴 {kurdish_text}"
-                    
                     if send_telegram_post(final_message, image_url):
                         print(f"Sent news: {post_id} (Image: {has_image})")
-                        sent_history.append(post_id)
-                        sent_texts.append(re.sub(r'\s+', ' ', kurdish_text).strip().lower())
+                        history["ids"].append(post_id)
+                        norm_text = re.sub(r'\s+', ' ', re.sub(r'[^\w\s]', '', kurdish_text)).strip().lower()
+                        history["texts"].append(norm_text)
                         time.sleep(2)
             else:
-                sent_history.append(post_id)
+                history["ids"].append(post_id)
                         
     except Exception as e:
         print(f"Error {channel}: {e}")
 
 def main():
-    sent_history = load_json_file(HISTORY_FILE)
-    sent_texts = load_json_file(TEXT_HISTORY_FILE)
-    
+    history = load_history()
     for channel in CHANNELS:
-        scrape_channel(channel, sent_history, sent_texts)
-        
-    save_json_file(HISTORY_FILE, sent_history, limit=600)
-    save_json_file(TEXT_HISTORY_FILE, sent_texts, limit=200)
+        scrape_channel(channel, history)
+    save_history(history)
 
 if __name__ == "__main__":
     main()
